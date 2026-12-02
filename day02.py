@@ -25,23 +25,26 @@ def solve_part2(program: str) -> int:
     # in a manner that will result in the longest travelled route.
     # to do this, we will find the instruction with the maximum
     # distance from the current location and execute it on each pass.
+    # since we know that the longest distnance will always be between
+    # an instruction and itself, we can use that to reduce loops.
     distances = instruction_distances("roygbv")
     travelled = 0
     curr_point = 'r'
     while True:
         next_point = None
         next_point_distance = 0
-        for p in instruction_counts:
+        next_point_count = 0
+        for p,c in instruction_counts.items():
             d = distances[(curr_point,p)]
             if d > next_point_distance:
                 next_point = p
                 next_point_distance = d
+                next_point_count = c
         if next_point is None:
             break
-        instruction_counts[next_point] = instruction_counts.get(next_point) - 1
-        if instruction_counts[next_point] == 0:
-            del instruction_counts[next_point]
-        travelled += next_point_distance
+        del instruction_counts[next_point]
+        p2p_distance = distances[(next_point,next_point)]
+        travelled += next_point_distance + ((next_point_count-1) * p2p_distance)
         curr_point = next_point
     return travelled
 
