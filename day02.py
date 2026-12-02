@@ -16,10 +16,16 @@ def solve_part1(program: str) -> int:
 @runner("Day 2", "Part 2")
 def solve_part2(program: str) -> int:
     """part 2 solving function"""
-    distances = instruction_distances("roygbv")
+    # get count of each instruction type in program
     instruction_counts = {}
     for i in program:
         instruction_counts[i] = instruction_counts.get(i,0) + 1
+
+    # rearrange the program on the fly to execute each instruction
+    # in a manner that will result in the longest travelled route.
+    # to do this, we will find the instruction with the maximum
+    # distance from the current location and execute it on each pass.
+    distances = instruction_distances("roygbv")
     travelled = 0
     curr_point = 'r'
     while True:
