@@ -1,6 +1,4 @@
 """utility imports"""
-import math
-import re
 from utilities.data import read_lines
 from utilities.runner import runner
 
@@ -21,29 +19,38 @@ def least_instr_count(label: str) -> int:
     """determine the least amount of instructions to fill lable"""
     if len(label) - label.count('?') <= 1:
         return 1
-    p = find_pattern(label, "", 0)
+    p = find_pattern(label, "", 0, None)
     #print(f"len: {len(p)}, pattern: {p}")
     return len(p)
 
-def find_pattern(label: str, pattern: str, i: int) -> str:
+def find_pattern(label: str, pattern: str, i: int, best: str) -> str:
     """find the smallest pattern to meet the label"""
+    if best is not None and len(pattern) >= len(best):
+        return None
     if len(pattern) > 0 and pattern_match(label, pattern):
         return pattern
     if label[i] == '?':
-        best = None
+        b = best
         for c in "roygbv":
-            p = find_pattern(label, pattern + c, i + 1)
-            if best is None or len(p) < len(best):
-                best = p
-        return best
-    return find_pattern(label, pattern + label[i], i + 1)
+            p = find_pattern(label, pattern + c, i + 1, b)
+            if p is not None and (b is None or len(p) < len(b)):
+                b = p
+        return b
+    return find_pattern(label, pattern + label[i], i + 1, best)
 
 def pattern_match(label:str, pattern: str) -> bool:
     """determine if the repeating pattern supplied would match label"""
-    matcher = re.compile(label.replace('?',"[roygbv]"))
-    repeat = math.ceil( len(label) / len(pattern) )
-    check = (pattern * repeat)[:len(label)]
-    return matcher.fullmatch(check) is not None
+    pi = -1
+    pl = len(pattern)
+    for c in label:
+        pi += 1
+        if pi >= pl:
+            pi = 0
+        if c == '?':
+            continue
+        if pattern[pi] != c:
+            return False
+    return True
 
 # Data
 data = read_lines("input/day04/input.txt")
