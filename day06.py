@@ -64,15 +64,20 @@ def compute_depth_level(lights: dict[int,Light]) -> dict[int,Light]:
     """compute a depth level"""
     level = 0
     level_process = []
+    # find all lights without a depth (not an edge)
     for light in lights.values():
         if light.depth is None:
             level_process.append(light)
     next_level = []
     while len(level_process) > 0:
+        # set level value on each of remaining items
         level += 1
         next_level = []
         for light in level_process:
             light.depth = level
+        # check all lights, if it is touching an outer level,
+        # then we have found its level, otherwise pop in queue
+        # to process on next level
         for light in level_process:
             nl = True
             for cid in light.connected:
@@ -89,6 +94,7 @@ def compute_coordinates(lights: dict[int,Light]) -> dict[int,Light]:
     inqueue = set()
     queue = []
     assigned = set()
+    # initial processing queue based on connections to lights 1,2,3
     for lid in [1,2,3]:
         light = lights[lid]
         assigned.add(light.coordinate[0])
@@ -96,6 +102,12 @@ def compute_coordinates(lights: dict[int,Light]) -> dict[int,Light]:
             if cid not in inqueue:
                 inqueue.add(cid)
                 queue.append(cid)
+    # process each light in the queue, computing potential locations
+    # based on the connected lights and their possible locations.
+    # intersections of those possible locations will eventually drive
+    # a single valid location for each light. everytime the possible
+    # locations for a light change, add all connected lights back to
+    # the queue.
     while len(queue) > 0:
         lid = queue.pop(0)
         inqueue.remove(lid)
@@ -111,13 +123,13 @@ def compute_coordinates(lights: dict[int,Light]) -> dict[int,Light]:
                 inqueue.add(cid)
     return lights
 
-def possible_from_connections(light: Light, lights: dict[int,Light], assigned: set) -> list[tuple[int,int]]:
+def possible_from_connections(l: Light, lights: dict[int,Light], asgn: set) -> list[tuple[int,int]]:
     """compute possible coordinates from connected lights that have coords assigned"""
     pcoords = None
-    for cid in light.connected:
+    for cid in l.connected:
         clight = lights[cid]
         if clight.coordinate is not None:
-            possible = possible_connect_coords(clight.coordinate, assigned)
+            possible = possible_connect_coords(clight.coordinate, asgn)
             if pcoords is None:
                 pcoords = possible
             else:
