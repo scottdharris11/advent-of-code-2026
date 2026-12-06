@@ -16,7 +16,22 @@ def solve_part1(line: str) -> int:
 @runner("Day 5", "Part 2")
 def solve_part2(line: str) -> int:
     """part 2 solving function"""
-    return 0
+    commands = [Button(s) for s in line.split(" ")]
+    # start with zero value and apply each command. for every
+    # new number discovered, queue that value for command apply.
+    # continue until all unique numbers found.
+    unique = set()
+    unique.add(0)
+    queue = ["0"]
+    while len(queue) > 0:
+        val = queue.pop()
+        for command in commands:
+            v = command.apply(val)
+            vi = int(v)
+            if vi not in unique:
+                unique.add(vi)
+                queue.append(v)
+    return sum(unique)
 
 class Button:
     """represent a microwave button"""
@@ -48,7 +63,10 @@ class Button:
 
     def apply(self, current: str) -> str:
         """apply the button command to the current value"""
-        return self.type(current)
+        nval = self.type(current)
+        if len(nval) > 4:
+            return current
+        return nval
 
     def append(self, current: str) -> str:
         """append value to current"""
@@ -115,5 +133,5 @@ assert solve_part1(sample) == 4268
 assert solve_part1(data) == 14771
 
 # Part 2
-assert solve_part2(sample) == 0
-assert solve_part2(data) == 0
+assert solve_part2(sample) == 35332647
+assert solve_part2(data) == 43203833
