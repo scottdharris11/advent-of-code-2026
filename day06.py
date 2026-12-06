@@ -15,9 +15,14 @@ def solve_part1(lines: list) -> int:
     return max_lid
 
 @runner("Day 6", "Part 2")
-def solve_part2(lines: list) -> int:
+def solve_part2(lines: list, known_locs: list[tuple[int,int]], goal: int) -> str:
     """part 2 solving function"""
-    return 0
+    lights = parse_lights(lines)
+    lights[1].coordinate = [known_locs[0]]
+    lights[2].coordinate = [known_locs[1]]
+    lights[3].coordinate = [known_locs[2]]
+    lights = compute_coordinates(lights)
+    return str(lights[goal].coordinate[0])
 
 class Light:
     """represent a node in the light display"""
@@ -25,9 +30,10 @@ class Light:
         self.lid = lid
         self.connected = []
         self.depth = None
+        self.coordinate = None
 
     def __repr__(self):
-        return str((self.lid, self.connected, self.depth))
+        return str((self.lid, self.connected, self.depth, self.coordinate))
 
     def is_edge(self):
         """determine light is on an edge or not"""
@@ -78,6 +84,56 @@ def compute_depth_level(lights: dict[int,Light]) -> dict[int,Light]:
         level_process = next_level
     return lights
 
+def compute_coordinates(lights: dict[int,Light]) -> dict[int,Light]:
+    """compute coordinates for each light"""
+    inqueue = set()
+    queue = []
+    assigned = set()
+    for lid in [1,2,3]:
+        light = lights[lid]
+        assigned.add(light.coordinate[0])
+        for cid in light.connected:
+            if cid not in inqueue:
+                inqueue.add(cid)
+                queue.append(cid)
+    while len(queue) > 0:
+        lid = queue.pop(0)
+        inqueue.remove(lid)
+        light = lights[lid]
+        if light.coordinate is not None and len(light.coordinate) == 1:
+            continue
+        light.coordinate = possible_from_connections(light, lights, assigned)
+        if len(light.coordinate) == 1:
+            assigned.add(light.coordinate[0])
+        for cid in light.connected:
+            if cid not in inqueue:
+                queue.append(cid)
+                inqueue.add(cid)
+    return lights
+
+def possible_from_connections(light: Light, lights: dict[int,Light], assigned: set) -> list[tuple[int,int]]:
+    """compute possible coordinates from connected lights that have coords assigned"""
+    pcoords = None
+    for cid in light.connected:
+        clight = lights[cid]
+        if clight.coordinate is not None:
+            possible = possible_connect_coords(clight.coordinate, assigned)
+            if pcoords is None:
+                pcoords = possible
+            else:
+                pcoords = list(set(pcoords) & set(possible))
+    return pcoords
+
+def possible_connect_coords(locs: list[tuple[int,int]], assigned: set) -> list[tuple[int,int]]:
+    """compute possible connect coordinates from a set of locations"""
+    possible = set()
+    for loc in locs:
+        for y,x in [(1,0),(-1,0),(0,1),(0,-1)]:
+            p = (loc[0]+y,loc[1]+x)
+            if p not in assigned:
+                possible.add(p)
+    return list(possible)
+
 # Data
 data = read_lines("input/day06/input.txt")
 sample = """7-8
@@ -93,5 +149,5 @@ assert solve_part1(sample) == 6
 assert solve_part1(data) == 1327
 
 # Part 2
-assert solve_part2(sample) == 0
-assert solve_part2(data) == 0
+assert solve_part2(sample, [(11,20),(10,22),(12,20)], 7) == "(12, 22)"
+assert solve_part2(data, [(47,30),(29,59),(56,35)], 2026) == "(33, 54)"
