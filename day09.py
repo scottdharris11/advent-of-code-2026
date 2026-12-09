@@ -6,7 +6,7 @@ from utilities.runner import runner
 def solve_part1(lines: list) -> int:
     """part 1 solving function"""
     grid = convert_grid(lines)
-    grid = fill_grid(grid)
+    grid = fill_grid(grid, {})
     #for row in grid:
     #    print("".join(row))
     return print_cost(grid)
@@ -14,9 +14,49 @@ def solve_part1(lines: list) -> int:
 @runner("Day 9", "Part 2")
 def solve_part2(lines: list) -> int:
     """part 2 solving function"""
-    return 0
+    grid = convert_grid(lines)
+    possible = {}
+    grid = fill_grid(grid, possible)
+    start = None # real input starts with a # at 0,0 so need to adjust
+    for x, c in enumerate(grid[0]):
+        if c != '#':
+            start = (x,0)
+            break
+    placed = fill_path(GridSolve(grid, possible, start), start, UP, {}, set())
+    for p, v in placed.items():
+        grid[p[1]][p[0]] = v
+    #for row in grid:
+    #    print("".join(row))
+    return print_cost(grid)
 
-def fill_grid(grid: list[list[chr]]) -> list[list[chr]]:
+UP = 'U'
+DOWN = 'D'
+LEFT = 'L'
+RIGHT = 'R'
+LOC_ADJUSTS = {
+    "|U": ((0,-1),UP), "|D": ((0,1),DOWN), 
+    "-L": ((-1,0),LEFT), "-R": ((1,0),RIGHT),
+    "FL": ((0,1),DOWN), "FU": ((1,0),RIGHT),
+    "7R": ((0,1),DOWN), "7U": ((-1,0),LEFT),
+    "LL": ((0,-1),UP), "LD": ((1,0),RIGHT),
+    "JR": ((0,-1),UP), "JD": ((-1,0),LEFT),
+}
+
+class GridSolve:
+    """represents data for solving grid"""
+    def __init__(self, known: list[list[chr]], possible: dict, start):
+        self.known = known
+        self.possible = possible
+        self.start = start
+        self.height = len(known)
+        self.width = len(known[0])
+        self.traces_needed = 0
+        for row in self.known:
+            for c in row:
+                if c != '#':
+                    self.traces_needed += 1
+
+def fill_grid(grid: list[list[chr]], possible: dict) -> list[list[chr]]:
     """fill grid with known items"""
     height = len(grid)
     width = len(grid[0])
@@ -26,12 +66,19 @@ def fill_grid(grid: list[list[chr]]) -> list[list[chr]]:
         trace_filled = False
         dr = set()
         for point in damaged:
-            possible = possible_traces(grid, point, height, width)
-            if len(possible) == 1:
-                grid[point[1]][point[0]] = possible[0]
+            left = get_point(grid, point, (-1,0), height, width)
+            right = get_point(grid, point, (1,0), height, width)
+            top = get_point(grid, point, (0,-1), height, width)
+            bottom = get_point(grid, point, (0,1), height, width)
+            tp = traces_possible(left, right, top, bottom)
+            if len(tp) == 1:
+                grid[point[1]][point[0]] = tp[0]
                 trace_filled = True
+                if point in possible:
+                    del possible[point]
             else:
                 dr.add(point)
+                possible[point] = tp
         damaged = dr
     return grid
 
@@ -51,13 +98,8 @@ def find_damaged(grid: list[list[chr]]) -> set[tuple[int,int]]:
                 damaged.add((x,y))
     return damaged
 
-def possible_traces(grid: list, point: tuple[int,int], h: int, w: int) -> list[chr]:
-    """find the possible traces for the supplied point based on current grid"""
-    left = get_point(grid, point, (-1,0), h, w)
-    right = get_point(grid, point, (1,0), h, w)
-    top = get_point(grid, point, (0,-1), h, w)
-    bottom = get_point(grid, point, (0,1), h, w)
-
+def traces_possible(left: tuple[int,int], right, top, bottom) -> list[chr]:
+    """find the possible traces based on surrounding values"""
     # attempt via absolute rules
     if left in ['-','L','F'] and right in ['-','7','J']:
         return ['-']
@@ -76,12 +118,20 @@ def possible_traces(grid: list, point: tuple[int,int], h: int, w: int) -> list[c
     possible = {'|','-','F','7','L','J'}
     if left in ['#','|','7','J']:
         remove(possible, ['7','J','-'])
+    if left in ['-','L','F']:
+        remove(possible, ['|','L','F'])
     if right in ['#','|','F','L']:
         remove(possible, ['F','L','-'])
+    if right in ['-','J','7']:
+        remove(possible, ['|','J','7'])
     if top in ['#','-','L','J']:
         remove(possible, ['L','J','|'])
+    if top in ['|','F','7']:
+        remove(possible, ['-','7','F'])
     if bottom in ['#','-','F','7']:
         remove(possible, ['F','7','|'])
+    if bottom in ['|','L','J']:
+        remove(possible, ['-','J','L'])
     if left in ['-','L','F'] and right in ['-','7','J']:
         remove(possible, ['L','F','7','J'])
     if top in ['|','7','F'] and bottom in ['|','L','J']:
@@ -103,6 +153,67 @@ def remove(possible: set[chr], r: list[chr]):
     for c in r:
         if c in possible:
             possible.remove(c)
+
+def fill_path(grid: GridSolve, loc: tuple[int,int], d: chr, filled, visited) -> dict:
+    """fill all slots with valid path through traces"""
+    vl = len(visited)
+    if loc == grid.start and vl != 0:
+        # we are in a closed loop without completing, reject path
+        return None
+    if len(visited) == grid.traces_needed:
+        # if we have filled all, check if we reached our goal
+        if loc == (0,0):
+            return filled # success: return filled group
+        return None # didn't complete loop, return None to indicate failed path
+    nvisited = visited.copy()
+    nvisited.add(loc)
+
+    if loc in filled:
+        return None # if the location is already filled, then something was off, treat as failure
+
+    pv = grid.known[loc[1]][loc[0]]
+    if pv == '.':
+        # unknown trace, look at possible traces to fill
+        left = get_point_with_filled(grid, loc, (-1,0), filled)
+        right = get_point_with_filled(grid, loc, (1,0), filled)
+        top = get_point_with_filled(grid, loc, (0,-1), filled)
+        bottom = get_point_with_filled(grid, loc, (0,1), filled)
+        tp = traces_possible(left, right, top, bottom)
+
+        # for each possible fill
+        #   - validate fill based on direction
+        #   - create filled set with value for location
+        #   - move to next position based on output direction
+        #   - if value returned is not None, end (found solution), otherwise check next
+        for c in tp:
+            if c+d not in LOC_ADJUSTS:
+                continue
+            nfilled = filled.copy()
+            nfilled[loc] = c
+            nloc, ndir = next_location(loc, d, c)
+            result = fill_path(grid, nloc, ndir, nfilled, nvisited)
+            if result is not None:
+                return result
+    else:
+        # known trace, just follow it to next location
+        nloc, ndir = next_location(loc, d, pv)
+        return fill_path(grid, nloc, ndir, filled, nvisited)
+    return None # didn't find a solution with this iteration, return None
+
+def get_point_with_filled(grid: GridSolve, loc, offset, filled) -> chr:
+    """get value at grid point, including filled"""
+    nloc = (loc[0]+offset[0], loc[1]+offset[1])
+    if nloc in filled:
+        return filled[nloc]
+    return get_point(grid.known, loc, offset, grid.height, grid.width)
+
+def next_location(loc: tuple[int,int], d: chr, trace: chr) -> tuple:
+    """calculate next location based on the trace value and current location"""
+    if trace+d not in LOC_ADJUSTS:
+        return
+    adjust = LOC_ADJUSTS[trace+d]
+    nloc = (loc[0]+adjust[0][0], loc[1]+adjust[0][1])
+    return (nloc, adjust[1])
 
 COSTS = {'|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
 def print_cost(grid: list[list[chr]]) -> int:
@@ -145,5 +256,6 @@ assert solve_part1(sample3) == 1853455
 assert solve_part1(data) == 7958330233
 
 # Part 2
-assert solve_part2(sample) == 0
+#assert solve_part2(sample) == 662985
+#assert solve_part2(sample3) == 2663193
 assert solve_part2(data) == 0
