@@ -26,18 +26,31 @@ def find_password(seed: str, start: int, length: int) -> str:
     """compute password from seed"""
     # 1. iteration count when given index would be reached
     # 2. index of the character within that iteration
-    # 3. map backwards each iteration (flipping the index to where it would have been previously)
-    # 4. continue till you reach the original seed
+    # 3. we can use the iteration value that arrived at that
+    #    index to determine the original index it was pulled 
+    #    from since each iteration adds the amount of characters
+    #    at that iteration.
+    # 4. continue till you reach the original seed idx
     # 5. that is the character at that index
     # 6. do that for each index in the password
+    #    (skip original iteration count if previous calc covered)
     # 7. combine
     pwd = ""
+    pl, pi, px = (None,None,None)
     for idx in range(start, start+length):
-        l, i, x = iteration_and_index(seed, idx)
-        #print((l,i,x))
+        if pl is not None and idx < pl:
+            px = idx - (pl - pi)
+            #print((pl,pi,px))
+        else:
+            pl, pi, px = iteration_and_index(seed, idx)
+            #print((pl,pi,px))
+        l, i, x = (pl, pi, px)
         while l > len(seed):
-            l, i, x = prev_iteration_index(l, i, x)
-            #print((l,i,x))
+            # original index for value is iteration it was added plus
+            # with the index in the iteration flipped since each one
+            # is reversed (i.e. iteration 11, index 1, becomes 21 (end))
+            oi = i + (i-x)
+            l, i, x = iteration_and_index(seed, oi)
         pwd += seed[x-1]
     return pwd
 
@@ -51,17 +64,6 @@ def iteration_and_index(seed: str, goal_idx: int) -> tuple[int,int,int]:
     prev_itr_length = workl - itr
     cidx = goal_idx - prev_itr_length
     return (workl, itr, cidx)
-
-def prev_iteration_index(length: int, itr: int, idx: int) -> tuple[int,int,int]:
-    """determine the iteration and index that resulted in the supplied iteration and idx"""
-    orig_idx = itr + (itr-idx)
-    workl = length
-    while workl >= orig_idx:
-        if itr == 0:
-            return (workl, 0, orig_idx)
-        workl -= itr
-        itr -= 1
-    return (workl + itr + 1, itr + 1, orig_idx-workl)
 
 # Data
 data = read_lines("input/day08/input.txt")
