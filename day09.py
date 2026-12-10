@@ -156,20 +156,15 @@ def remove(possible: set[chr], r: list[chr]):
 
 def fill_path(grid: GridSolve, loc: tuple[int,int], d: chr, filled, visited) -> dict:
     """fill all slots with valid path through traces"""
-    vl = len(visited)
-    if loc == grid.start and vl != 0:
-        # we are in a closed loop without completing, reject path
-        return None
     if len(visited) == grid.traces_needed:
         # if we have filled all, check if we reached our goal
         if loc == (0,0):
             return filled # success: return filled group
         return None # didn't complete loop, return None to indicate failed path
+    if loc in visited:
+        return None
     nvisited = visited.copy()
     nvisited.add(loc)
-
-    if loc in filled:
-        return None # if the location is already filled, then something was off, treat as failure
 
     pv = grid.known[loc[1]][loc[0]]
     if pv == '.':
@@ -197,6 +192,13 @@ def fill_path(grid: GridSolve, loc: tuple[int,int], d: chr, filled, visited) -> 
     else:
         # known trace, just follow it to next location
         nloc, ndir = next_location(loc, d, pv)
+        pv = grid.known[nloc[1]][nloc[0]]
+        while pv != '.' and nloc != grid.start:
+            if nloc in visited:
+                return None
+            nvisited.add(nloc)
+            nloc, ndir = next_location(nloc, ndir, pv)
+            pv = grid.known[nloc[1]][nloc[0]]
         return fill_path(grid, nloc, ndir, filled, nvisited)
     return None # didn't find a solution with this iteration, return None
 
