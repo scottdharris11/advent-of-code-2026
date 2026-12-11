@@ -15,7 +15,14 @@ def solve_part1(lines: list) -> int:
 @runner("Day 10", "Part 2")
 def solve_part2(lines: list) -> int:
     """part 2 solving function"""
-    return 0
+    regions = parse_regions(lines)
+    cost = 1
+    for i, region in enumerate(regions):
+        print(f"processing region {i+1}")
+        rm = region.minimum_broadcast_moves()
+        print(f"region {i+1} cost = {rm}")
+        cost *= rm
+    return cost
 
 class Region:
     """structure representing a robot region"""
@@ -23,8 +30,8 @@ class Region:
         self.spaces = set()
         self.shelters = []
         self.robots = []
-        for x, row in enumerate(lines):
-            for y, c in enumerate(row):
+        for y, row in enumerate(lines):
+            for x, c in enumerate(row):
                 if c == '#':
                     continue
                 self.spaces.add((x,y))
@@ -37,8 +44,8 @@ class Region:
         """determine the minimum moves for a region"""
         moves = 0
         for i, r in enumerate(self.robots):
-            searcher = Search(RegionSearcher(self, r, self.shelters[i]))
-            solution = searcher.best(SearchMove(0,r))
+            searcher = RegionSearcher(self, r, self.shelters[i])
+            solution = Search(searcher).best(SearchMove(0,r))
             moves += solution.cost
         return moves
 
@@ -54,6 +61,19 @@ class Region:
             if np in self.spaces:
                 moves.append(np)
         return moves
+
+    def minimum_broadcast_moves(self) -> int:
+        """determine the minimum moves for a region"""
+        searcher = BroadcastSearcher(self)
+        solution = Search(searcher).best(SearchMove(0,searcher.start))
+        return len(solution.path)-1
+
+    def loc_after_move(self, pos: tuple[int,int], move: tuple[int,int]) -> tuple[int,int]:
+        """determine a location after a particular move (if can't move, same spot)"""
+        np = (pos[0]+move[0], pos[1]+move[1])
+        if np in self.spaces:
+            return np
+        return pos
 
 class RegionSearcher:
     """structure for doing region searches"""
@@ -76,6 +96,37 @@ class RegionSearcher:
     def distance_from_goal(self, state) -> int:
         """returns a distance from current state to goal"""
         return abs(state[0]-self.goal[0]) + abs(state[1]-self.goal[1])
+
+class BroadcastSearcher:
+    """structure for doing region searches"""
+    def __init__(self, region: Region):
+        self.region = region
+        self.start = tuple(region.robots)
+        self.goal = tuple(region.shelters)
+        self.robot_cnt = len(region.robots)
+
+    def is_goal(self, state) -> bool:
+        """returns True when goal of search is met"""
+        return state == self.goal
+
+    def possible_moves(self, state) -> list[SearchMove]:
+        """returns the possible moves from the current state"""
+        moves = []
+        for m in [(1,0),(-1,0),(0,1),(0,-1)]:
+            mstate = []
+            for s in state:
+                mstate.append(self.region.loc_after_move(s, m))
+            nstate = tuple(mstate)
+            if nstate != state:
+                moves.append(SearchMove(1,nstate))
+        return moves
+
+    def distance_from_goal(self, state) -> int:
+        """returns a distance from current state to goal"""
+        distance = 0
+        for i, s in enumerate(state):
+            distance = max(distance, abs(s[0]-self.goal[i][0]) + abs(s[1]-self.goal[i][1]))
+        return distance
 
 def parse_regions(lines: list) -> list[Region]:
     """parse list of regions from input"""
@@ -123,5 +174,5 @@ assert solve_part1(sample) == 48384
 assert solve_part1(data) == 35880192000
 
 # Part 2
-assert solve_part2(sample) == 0
+assert solve_part2(sample) == 11424
 assert solve_part2(data) == 0
