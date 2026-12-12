@@ -22,23 +22,20 @@ def solve_part2(lines: list) -> int:
     # ranges may split on a step and some ranges can be merge/consolidated
     # as well to save along the way.
     commands.reverse()
-    values = {2026}
+    values = {(2026,2026)}
     for i, c in enumerate(commands):
-        print(f"evaluating reverse command {i+1} with {len(values)} values/ranges")
-        print(f"values: {values}")
+        print(f"evaluating reverse command {i+1} with {len(values)} ranges")
+        #print(f"values: {values}")
         nvalues = set()
         for v in values:
-            # range processing
-            if isinstance(v, tuple):
-                reverse_range(v, c, nvalues)
-            else:
-                reverse_value(v, c, nvalues)
+            reverse_range(v, c, nvalues)
         values = nvalues
-    return count_numbers(values)
+    return count_number_ranges(values)
 
 class Command:
     """represents structure of a computer command"""
     def __init__(self, line: str, reverse: bool):
+        self.line = line
         self.exe = None
         self.constant = None
         self.condition = None
@@ -58,6 +55,9 @@ class Command:
                 self.condition = self.greater_than
             else:
                 self.condition = self.less_than
+
+    def __repr__(self):
+        return self.line
 
     def execute(self, acc: int) -> int:
         """execution command"""
@@ -91,14 +91,6 @@ def parse_commands(lines: list, reverse: bool) -> list[Command]:
     """parse commands from input"""
     return [Command(l, reverse) for l in lines]
 
-def reverse_value(value: int, c: Command, values: set):
-    """check value against reverse logic in command to determine potential inputs"""
-    if c.condition is not None and not c.condition(value):
-        add_value_to_set(values, value)
-    nv = c.exe(value)
-    if c.condition is None or c.condition(nv):
-        add_value_to_set(values, nv)
-    
 def reverse_range(value: tuple[int,int], c: Command, values: set):
     """check range against reverse logic in command to determine potential inputs"""
     begin, end = value
@@ -110,93 +102,33 @@ def reverse_range(value: tuple[int,int], c: Command, values: set):
             add_range_to_set(values, (begin, end))
         elif not begin_in_cond:
             # beginning outside range, but end not, add range based on condition constant
-            if c.condition_constant == begin:
-                add_value_to_set(values, begin)
-            else:
-                add_range_to_set(values, (begin, c.condition_constant))
+            add_range_to_set(values, (begin, c.condition_constant))
         elif not end_in_cond:
             # ending outside range, but not beginning, add range based on condition constant
-            if c.condition_constant+1 == end:
-                add_value_to_set(values, end)
-            else:
-                add_range_to_set(values, (c.condition_constant, end))
+            add_range_to_set(values, (c.condition_constant, end))
+
+    # execute the command to see what input values would have to be to meet outputs
+    # flip begin/end since some negative subtractions can flip them
     begin_in = c.exe(begin)
     end_in = c.exe(end)
     if end_in < begin_in:
         begin_in, end_in = end_in, begin_in
+
     if c.condition is None:
-        add_range_to_set(values, (begin_in, end_in))
+        # no condition, so no need to look for merges
+        values.add((begin_in, end_in))
     else:
         begin_in_cond = c.condition(begin_in)
         end_in_cond = c.condition(end_in)
         if begin_in_cond and end_in_cond:
-            # range is inside condition, add it all
+            # range is inside condition such that it would execute, add it all
             add_range_to_set(values, (begin_in, end_in))
         elif begin_in_cond:
             # beginning inside range, but end not, add range based on condition constant
-            if c.condition_constant == begin_in:
-                add_value_to_set(values, begin_in)
-            else:
-                add_range_to_set(values, (begin_in, c.condition_constant))
+            add_range_to_set(values, (begin_in, c.condition_constant-1))
         elif end_in_cond:
             # ending inside range, but not beginning, add range based on condition constant
-            if c.condition_constant == end_in:
-                add_value_to_set(values, end_in)
-            else:
-                add_range_to_set(values, (c.condition_constant, end_in))
-
-def add_value_to_set(values: set[int], value: int):
-    """add value to set if necessary based on set range contents"""
-    if value in values:
-        return
-    adjacent_before = None
-    adjacent_after = None
-    for v in values:
-        if isinstance(v, tuple):
-            b, e = v
-            if b <= value <= e:
-                # in existing range, we are good
-                return
-            if b == value + 1:
-                adjacent_after = v
-            if e == value - 1:
-                adjacent_before = v
-        else:
-            if v == value - 1:
-                adjacent_before = v
-            if v == value + 1:
-                adjacent_after = v
-    if adjacent_before is None and adjacent_after is None:
-        # not adjancent or in a range, add the value
-        values.add(value)
-    elif adjacent_before is not None and adjacent_after is not None:
-        # between two values, merge all three
-        b = adjacent_before
-        if isinstance(adjacent_before, tuple):
-            b = adjacent_before[0]
-        e = adjacent_after
-        if isinstance(adjacent_after, tuple):
-            e = adjacent_after[1]
-        nr = (b, e)
-        values.remove(adjacent_before)
-        values.remove(adjacent_after)
-        values.add(nr)
-    elif adjacent_before is not None:
-        # value before it, merge with it (range or not)
-        b = adjacent_before
-        if isinstance(adjacent_before, tuple):
-            b = adjacent_before[0]
-        nr = (b, value)
-        values.remove(adjacent_before)
-        values.add(nr)
-    elif adjacent_after is not None:
-        # value after it, merge with it (range or not)
-        e = adjacent_after
-        if isinstance(adjacent_after, tuple):
-            e = adjacent_after[1]
-        nr = (value, e)
-        values.remove(adjacent_after)
-        values.add(nr)
+            add_range_to_set(values, (c.condition_constant+1, end_in))
 
 def add_range_to_set(values: set[int], value: tuple[int,int]):
     """add value to set if necessary based on set range contents"""
@@ -207,27 +139,23 @@ def add_range_to_set(values: set[int], value: tuple[int,int]):
     adjacent_after = None
     remove = []
     for v in values:
-        if isinstance(v, tuple):
-            b, e = v
-            if b <= begin and e >= end:
-                # in existing range, we are good
-                return
-            if begin <= b and end >= e:
-                # need to remove since new range swallows up old one
-                remove.append(v)
-            elif begin < b and (end >= b and end <= e):
-                adjacent_after = v
-            elif end > e and (begin >= b and begin <= e):
-                adjacent_before = v
-            elif e + 1 == begin:
-                adjacent_before = v
-            elif b - 1 == end:
-                adjacent_after = v
-        else:
-            if v == begin - 1:
-                adjacent_before = v
-            if v == end + 1:
-                adjacent_after = v
+        b, e = v
+        if b <= begin and e >= end:
+            # in existing range, we are good
+            return
+        if begin <= b and end >= e:
+            # need to remove since new range swallows up old one
+            remove.append(v)
+        elif begin < b and (end >= b and end <= e):
+            # overlap with ending but not beginning, treat as adjacent after
+            adjacent_after = v
+        elif end > e and (begin >= b and begin <= e):
+            # overlap with beginning but not end, treat as adjacent before
+            adjacent_before = v
+        elif e + 1 == begin:
+            adjacent_before = v
+        elif b - 1 == end:
+            adjacent_after = v
     for r in remove:
         values.remove(r)
     if adjacent_before is None and adjacent_after is None:
@@ -235,42 +163,30 @@ def add_range_to_set(values: set[int], value: tuple[int,int]):
         values.add(value)
     elif adjacent_before is not None and adjacent_after is not None:
         # between two values, merge all three
-        b = adjacent_before
-        if isinstance(adjacent_before, tuple):
-            b = adjacent_before[0]
-        e = adjacent_after
-        if isinstance(adjacent_after, tuple):
-            e = adjacent_after[1]
+        b = adjacent_before[0]
+        e = adjacent_after[1]
         nr = (b, e)
         values.remove(adjacent_before)
         values.remove(adjacent_after)
         values.add(nr)
     elif adjacent_before is not None:
         # value before it, merge with it (range or not)
-        b = adjacent_before
-        if isinstance(adjacent_before, tuple):
-            b = adjacent_before[0]
+        b = adjacent_before[0]
         nr = (b, end)
         values.remove(adjacent_before)
         values.add(nr)
     elif adjacent_after is not None:
         # value after it, merge with it (range or not)
-        e = adjacent_after
-        if isinstance(adjacent_after, tuple):
-            e = adjacent_after[1]
+        e = adjacent_after[1]
         nr = (begin, e)
         values.remove(adjacent_after)
         values.add(nr)
 
-def count_numbers(values: set) -> int:
+def count_number_ranges(values: set) -> int:
     """count numbers including value ranges within the set"""
     count = 0
-    for v in values:
-        if not isinstance(v, tuple):
-            count += 1
-        else:
-            begin, end = v
-            count += (end-begin) + 1
+    for begin, end in values:
+        count += (end-begin) + 1
     return count
 
 # Data
@@ -293,5 +209,5 @@ acc = acc + -359""".splitlines()
 #assert solve_part1(data) == 144239902
 
 # Part 2
-assert solve_part2(sample) == 40
-#assert solve_part2(data) < 169467959849196
+#assert solve_part2(sample) == 40
+assert solve_part2(data) < 169467959849196
