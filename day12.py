@@ -13,6 +13,24 @@ def solve_part1(lines: list) -> int:
     #
     # 3. apply that in bigger chunks across the recursions????
     rooms = parse_rooms(lines)
+    main = rooms['T']
+    begin = []
+    end = []
+    for y, row in enumerate(main.recursive):
+        left = rooms[row[0]]
+        if 'L' in left.valid_doors():
+            begin.append((0, y, 'L'))
+        right = rooms[row[-1]]
+        if 'R' in right.valid_doors():
+            end.append((len(main.recursive[0])-1, y, 'R'))
+    print(begin)
+    print(end)
+    for b in begin:
+        for e in end:
+            search = Search(ReursivePathSearcher(rooms, 1, b, e))
+            solution = search.best(SearchMove(0, b))
+            if solution is not None:
+                print(f"from {b} to {e}: {solution.cost}")
     return 0
 
 @runner("Day 12", "Part 2")
@@ -38,6 +56,10 @@ class Room:
         self.paths = {}
         self.__entry_exit_paths()
 
+    def valid_doors(self) -> set[chr]:
+        """return valid set of doors that can be used to traverse room"""
+        return self.paths.keys()
+
     def __find_doors_and_spaces(self, layout: list):
         """find the doors in the layout"""
         for y, row in enumerate(layout):
@@ -60,11 +82,11 @@ class Room:
             for b in doorl[i+1:]:
                 path = self.__shortest_path(a[1], b[1])
                 if path is not None:
-                    p = self.paths.get(a[0], [])
-                    p.append((b[0],path))
+                    p = self.paths.get(a[0], {})
+                    p[b[0]] = path
                     self.paths[a[0]] = p
-                    p = self.paths.get(b[0], [])
-                    p.append((a[0],path))
+                    p = self.paths.get(b[0], {})
+                    p[a[0]] = path
                     self.paths[b[0]] = p
 
     def __shortest_path(self, a: tuple[int,int], b: tuple[int,int]) -> int:
@@ -93,6 +115,54 @@ class RoomPathSearcher:
             np = (state[0]+o[0], state[1]+o[1])
             if np in self.room.spaces:
                 moves.append(SearchMove(1,np))
+        return moves
+
+    def distance_from_goal(self, state) -> int:
+        """returns a distance from current state to goal"""
+        return abs(state[0]-self.goal[0]) + abs(state[1]-self.goal[1])
+
+class RecursiveRoom:
+    """structure represents a recursive room"""
+    def __init__(self, template: list, level: int):
+        self.template = template
+        self.level = level
+
+OFFSETS = {'T': (0,-1,'B'), 'B': (0,1,'T'), 'L': (-1,0,'R'), 'R': (1,0,'L')}
+
+class ReursivePathSearcher:
+    """structure for searching recursive room paths"""
+    def __init__(self, r: dict[chr,Room], l: int, s: tuple[int,int,chr], g: tuple[int,int,chr]):
+        self.rooms = r
+        self.template = r['T'].recursive
+        self.level = l
+        self.start = s
+        self.goal = g
+        self.height = len(self.template)
+        self.width = len(self.template[0])
+
+    def is_goal(self, state) -> bool:
+        """returns True when goal of search is met"""
+        return state == self.goal
+
+    def possible_moves(self, state) -> list[SearchMove]:
+        """returns the possible moves from the current state"""
+        x, y, d = state
+        t = self.template[y][x]
+        tconnects = self.rooms[t].paths.get(d)
+        if tconnects is None:
+            return []
+        moves = []
+        for vd, cost in tconnects.items():
+            if (x, y, vd) == self.goal:
+                return [SearchMove(cost, (x, y, vd))]
+            ox, oy, od = OFFSETS[vd]
+            nx, ny = (x+ox, y+oy)
+            if nx < 0 or ny < 0 or nx >= self.width or ny >= self.height:
+                continue
+            ot = self.template[ny][nx]
+            if od not in self.rooms[ot].valid_doors():
+                continue
+            moves.append(SearchMove(cost+1, (nx, ny, od)))
         return moves
 
     def distance_from_goal(self, state) -> int:
