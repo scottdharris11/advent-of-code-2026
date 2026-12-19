@@ -1,5 +1,6 @@
 """utility imports"""
 from utilities.data import read_lines
+from utilities.range import RangeSet
 from utilities.runner import runner
 
 @runner("Day 11", "Part 1")
@@ -22,15 +23,15 @@ def solve_part2(lines: list) -> int:
     # ranges may split on a step and some ranges can be merge/consolidated
     # as well to save along the way.
     commands.reverse()
-    values = {(2026,2026)}
+    values = RangeSet((2026,2026))
     for i, c in enumerate(commands):
-        print(f"evaluating reverse command {i+1} with {len(values)} ranges")
-        #print(f"values: {values}")
-        nvalues = set()
+        print(f"evaluating reverse command {i+1} with {values.range_count()} ranges")
+        print(values)
+        nvalues = RangeSet()
         for v in values:
             reverse_range(v, c, nvalues)
         values = nvalues
-    return count_number_ranges(values)
+    return values.number_count()
 
 class Command:
     """represents structure of a computer command"""
@@ -91,7 +92,7 @@ def parse_commands(lines: list, reverse: bool) -> list[Command]:
     """parse commands from input"""
     return [Command(l, reverse) for l in lines]
 
-def reverse_range(value: tuple[int,int], c: Command, values: set):
+def reverse_range(value: tuple[int,int], c: Command, values: RangeSet):
     """check range against reverse logic in command to determine potential inputs"""
     begin, end = value
     if c.condition is not None:
@@ -99,13 +100,13 @@ def reverse_range(value: tuple[int,int], c: Command, values: set):
         end_in_cond = c.condition(end)
         if not begin_in_cond and not end_in_cond:
             # range is outside condition, so would expect that input in, add range
-            add_range_to_set(values, (begin, end))
+            values.add_range((begin, end))
         elif not begin_in_cond:
             # beginning outside range, but end not, add range based on condition constant
-            add_range_to_set(values, (begin, c.condition_constant))
+            values.add_range((begin, c.condition_constant))
         elif not end_in_cond:
             # ending outside range, but not beginning, add range based on condition constant
-            add_range_to_set(values, (c.condition_constant, end))
+            values.add_range((c.condition_constant, end))
 
     # execute the command to see what input values would have to be to meet outputs
     # flip begin/end since some negative subtractions can flip them
@@ -116,78 +117,19 @@ def reverse_range(value: tuple[int,int], c: Command, values: set):
 
     if c.condition is None:
         # no condition, so no need to look for merges
-        values.add((begin_in, end_in))
+        values.add_range((begin_in, end_in))
     else:
         begin_in_cond = c.condition(begin_in)
         end_in_cond = c.condition(end_in)
         if begin_in_cond and end_in_cond:
             # range is inside condition such that it would execute, add it all
-            add_range_to_set(values, (begin_in, end_in))
+            values.add_range((begin_in, end_in))
         elif begin_in_cond:
             # beginning inside range, but end not, add range based on condition constant
-            add_range_to_set(values, (begin_in, c.condition_constant-1))
+            values.add_range((begin_in, c.condition_constant-1))
         elif end_in_cond:
             # ending inside range, but not beginning, add range based on condition constant
-            add_range_to_set(values, (c.condition_constant+1, end_in))
-
-def add_range_to_set(values: set[int], value: tuple[int,int]):
-    """add value to set if necessary based on set range contents"""
-    if value in values:
-        return
-    begin, end = value
-    adjacent_before = None
-    adjacent_after = None
-    remove = []
-    for v in values:
-        b, e = v
-        if b <= begin and e >= end:
-            # in existing range, we are good
-            return
-        if begin <= b and end >= e:
-            # need to remove since new range swallows up old one
-            remove.append(v)
-        elif begin < b and (end >= b and end <= e):
-            # overlap with ending but not beginning, treat as adjacent after
-            adjacent_after = v
-        elif end > e and (begin >= b and begin <= e):
-            # overlap with beginning but not end, treat as adjacent before
-            adjacent_before = v
-        elif e + 1 == begin:
-            adjacent_before = v
-        elif b - 1 == end:
-            adjacent_after = v
-    for r in remove:
-        values.remove(r)
-    if adjacent_before is None and adjacent_after is None:
-        # not adjancent or in a range, add the value
-        values.add(value)
-    elif adjacent_before is not None and adjacent_after is not None:
-        # between two values, merge all three
-        b = adjacent_before[0]
-        e = adjacent_after[1]
-        nr = (b, e)
-        values.remove(adjacent_before)
-        values.remove(adjacent_after)
-        values.add(nr)
-    elif adjacent_before is not None:
-        # value before it, merge with it (range or not)
-        b = adjacent_before[0]
-        nr = (b, end)
-        values.remove(adjacent_before)
-        values.add(nr)
-    elif adjacent_after is not None:
-        # value after it, merge with it (range or not)
-        e = adjacent_after[1]
-        nr = (begin, e)
-        values.remove(adjacent_after)
-        values.add(nr)
-
-def count_number_ranges(values: set) -> int:
-    """count numbers including value ranges within the set"""
-    count = 0
-    for begin, end in values:
-        count += (end-begin) + 1
-    return count
+            values.add_range((c.condition_constant+1, end_in))
 
 # Data
 data = read_lines("input/day11/input.txt")
@@ -205,9 +147,9 @@ acc = 4769 - acc if acc < 2385
 acc = acc + -359""".splitlines()
 
 # Part 1
-#assert solve_part1(sample) == 3545
-#assert solve_part1(data) == 144239902
+assert solve_part1(sample) == 3545
+assert solve_part1(data) == 144239902
 
 # Part 2
-#assert solve_part2(sample) == 40
-assert solve_part2(data) < 169467959849196
+assert solve_part2(sample) == 40
+#assert solve_part2(data) < 169467959849196
