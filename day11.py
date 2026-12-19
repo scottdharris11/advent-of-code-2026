@@ -24,9 +24,9 @@ def solve_part2(lines: list) -> int:
     # as well to save along the way.
     commands.reverse()
     values = RangeSet((2026,2026))
-    for i, c in enumerate(commands):
-        print(f"evaluating reverse command {i+1} with {values.range_count()} ranges")
-        print(values)
+    for c in commands:
+        #print(f"evaluating reverse command {i+1} with {values.range_count()} ranges")
+        #print(values)
         nvalues = RangeSet()
         for v in values:
             reverse_range(v, c, nvalues)
@@ -152,4 +152,4 @@ assert solve_part1(data) == 144239902
 
 # Part 2
 assert solve_part2(sample) == 40
-#assert solve_part2(data) < 169467959849196
+assert solve_part2(data) == 169467959830040
