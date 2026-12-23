@@ -25,6 +25,9 @@ def least_instructions(label: str) -> int:
 
 def eval_pattern_count(label: str, count: int) -> bool:
     """determine if a pattern of supplied count can be used to produce label"""
+    # start with a pattern of all wildcards. chunk the label up by the 
+    # pattern length count.  then cycle through chunks looking to see
+    # if characters in the chunk align with previous constant indexes
     pattern = ['?'] * count
     for begin in range(0, len(label), count):
         chunk = label[begin:begin+count]
@@ -33,23 +36,6 @@ def eval_pattern_count(label: str, count: int) -> bool:
                 if pattern[i] not in ['?', c]:
                     return False
                 pattern[i] = c
-    #print(f"possible pattern match: {"".join(pattern)} for {label}")
-    return pattern_match(label, "".join(pattern))
-
-def pattern_match(label:str, pattern: str) -> bool:
-    """determine if the repeating pattern supplied would match label"""
-    pi = -1
-    pl = len(pattern)
-    if pl == 0:
-        return False
-    for c in label:
-        pi += 1
-        if pi >= pl:
-            pi = 0
-        if c == '?':
-            continue
-        if pattern[pi] != c:
-            return False
     return True
 
 # Data
