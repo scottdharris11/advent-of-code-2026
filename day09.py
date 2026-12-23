@@ -16,9 +16,30 @@ def solve_part1(lines: list) -> int:
 @runner("Day 9", "Part 2")
 def solve_part2(lines: list) -> int:
     """part 2 solving function"""
+    # looking at the filled grid of known things after part 1,
+    # can see that many traces are filled and the ones not are
+    # clustered together.  creating clusters of the traces that
+    # need filled in and then looking for valid combinations within
+    # the cluster to solve much smaller problems and then combine.
     grid = Grid(lines)
-    filled = fill_path(grid, grid.start, UP, {}, set())
-    #filled = fill_traces(grid, {}, grid.possible)
+    groups = group_traces(grid)
+    combo_groups = []
+    for group in groups:
+        valid_fills(grid, group, {}, group.traces)
+        if len(group.fills) == 1:
+            # just one valid option for cluster, apply it
+            grid.apply_known(group.fills[0])
+        else:
+            # add to list we will need to iterate
+            combo_groups.append(group)
+
+    # check combinations, until one walks the entire tree properly
+    # as each are joined we will test the edges of the filled
+    # clusters still to see if they still work so that we can
+    # fail fast to limit the depth of searches.
+    filled = {}
+    if len(combo_groups) > 0:
+        filled = complete_fill(grid, combo_groups, 0, {}, {})
     g = grid.filled_grid(filled)
     #for row in g:
     #    print("".join(row))
@@ -37,6 +58,76 @@ class Trace:
 
     def __repr__(self):
         return str((self.point, self.possible_count, self.possible))
+
+class TraceGroup:
+    """represents a group of traces"""
+    def __init__(self):
+        self.traces = {}
+        self.fills = []
+        self.min_x = None
+        self.max_x = None
+        self.min_y = None
+        self.max_y = None
+        self.edges = None
+
+    def add_trace(self, trace: Trace):
+        """add trace to group"""
+        self.traces[trace.point] = trace
+        x, y = trace.point
+        if self.min_x is None or x < self.min_x:
+            self.min_x = x
+        if self.max_x is None or x > self.max_x:
+            self.max_x = x
+        if self.min_y is None or y < self.min_y:
+            self.min_y = y
+        if self.max_y is None or y > self.max_y:
+            self.max_y = y
+        self.__find_edges()
+
+    def add_valid_fill(self, fill: dict[tuple[int,int],chr]):
+        """add a valid fill set to the group"""
+        self.fills.append(fill)
+
+    def __find_edges(self):
+        """determine the edge points for the group"""
+        edges = {}
+        # for each row between min and max, find the nearest and farthest
+        # reset when trace not found, since that is a bump in the group
+        # walk entire thing both directions to pick all true edges after
+        # bumps in each direction.
+        for y in range(self.min_y, self.max_y+1):
+            for rm, rx, s, d in [(self.min_x, self.max_x+1, 1, RIGHT),
+                                 (self.max_x, self.min_x-1, -1, LEFT)]:
+                edge = True
+                for x in range(rm, rx, s):
+                    loc = (x,y)
+                    if loc in self.traces:
+                        if edge:
+                            edge_dirs = edges.get(loc, set())
+                            edge_dirs.add(d)
+                            edges[loc] = edge_dirs
+                            edge = False
+                    else:
+                        edge = True
+        # for each column between min and max, find the top and bottom
+        # reset when trace not found, since that is a bump in the group
+        # walk entire thing both directions to pick all true edges after
+        # bumps in each direction.
+        for x in range(self.min_x, self.max_x+1):
+            for rm, rx, s, d in [(self.min_y, self.max_y+1, 1, DOWN),
+                                 (self.max_y, self.min_y-1, -1, UP)]:
+                edge = True
+                for y in range(rm, rx, s):
+                    loc = (x,y)
+                    if loc in self.traces:
+                        if edge:
+                            edge_dirs = edges.get(loc, set())
+                            edge_dirs.add(d)
+                            edges[loc] = edge_dirs
+                            edge = False
+                    else:
+                        edge = True
+        self.edges = edges
 
 class Grid:
     """represents data for solving grid"""
@@ -78,6 +169,11 @@ class Grid:
                     dr.add(point)
                     self.possible[point] = Trace(point, tp)
             self.damaged = dr
+
+    def apply_known(self, filled: dict[tuple[int,int],chr]):
+        """apply the filled items to the known values"""
+        for loc, c in filled.items():
+            self.known[loc[1]][loc[0]] = c
 
     def filled_grid(self, filled: dict[tuple[int,int],chr]) -> list[list[chr]]:
         """fill in version of grid based on additional filled locations"""
@@ -178,20 +274,66 @@ def print_grid(grid: Grid, filled: dict, loc: tuple[int,int]):
     print("".join(['*']*grid.width))
     print(f"loc: {loc}, filled count: {len(filled)}, to fill: {len(grid.possible) - len(filled)}")
     print("".join(['*']*grid.width))
-    g = grid.filled_grid(filled)
-    for row in g:
-        print("".join(row))
+    for y, row in enumerate(grid.known):
+        nrow = ""
+        for x, col in enumerate(row):
+            loc = (x, y)
+            if loc in filled:
+                nrow += "\033[91m" + filled[loc] + "\033[0m"
+            else:
+                nrow += col
+        print(nrow)
     print("".join(['*']*grid.width))
     print("")
 
-def fill_traces(grid: Grid, filled: dict, possible: dict[tuple[int,int],Trace]) -> dict:
+UP = 'U'
+DOWN = 'D'
+LEFT = 'L'
+RIGHT = 'R'
+LOC_ADJUSTS = {
+    "|U": ((0,-1),UP), "|D": ((0,1),DOWN), 
+    "-L": ((-1,0),LEFT), "-R": ((1,0),RIGHT),
+    "FL": ((0,1),DOWN), "FU": ((1,0),RIGHT),
+    "7R": ((0,1),DOWN), "7U": ((-1,0),LEFT),
+    "LL": ((0,-1),UP), "LD": ((1,0),RIGHT),
+    "JR": ((0,-1),UP), "JD": ((-1,0),LEFT),
+}
+IN_DIRECTIONS = {
+    'L': {DOWN,LEFT}, 
+    'J': {DOWN,RIGHT}, 
+    '7': {UP,RIGHT}, 
+    'F': {UP,LEFT}, 
+    '-': {LEFT,RIGHT}, 
+    '|': {UP,DOWN}
+}
+
+def group_traces(grid: Grid) -> list[TraceGroup]:
+    """group the unknown traces that touch each other"""
+    to_group = set(grid.possible.keys())
+    groups = []
+    while len(to_group) > 0:
+        point_queue = []
+        point_queue.append(next(iter(to_group)))
+        group = TraceGroup()
+        while len(point_queue) > 0:
+            point = point_queue.pop()
+            if point in to_group:
+                group.add_trace(grid.possible[point])
+                to_group.remove(point)
+                for offset in [(-1,0),(1,0),(0,-1),(0,1)]:
+                    np = (point[0]+offset[0], point[1]+offset[1])
+                    point_queue.append(np)
+        groups.append(group)
+    return groups
+
+def valid_fills(grid: Grid, tg: TraceGroup, filled: dict, possible: dict[tuple[int,int],Trace]):
     """fill traces until full based on potential, looking for combo that completes board"""
     # once we have filled everything, check to see if the fills
-    # result in a complete working path.
+    # result in complete valid paths
     if len(possible) == 0:
-        if complete_path(grid, filled):
-            return filled # found valid path
-        return None # bad path, probably multiple closed loops
+        if valid_edge_paths(grid, tg.edges, filled):
+            tg.add_valid_fill(filled)
+        return
 
     # find a fill point with the least amount of possibilities,
     # fill it with potential values, fill any additional traces
@@ -199,17 +341,67 @@ def fill_traces(grid: Grid, filled: dict, possible: dict[tuple[int,int],Trace]) 
     to_fill = list(possible.values())
     to_fill.sort()
     trace = to_fill[0]
-    print_grid(grid, filled, trace.point)
     for c in trace.possible:
         nfilled = filled.copy()
         npossible = possible.copy()
         nfilled[trace.point] = c
         del npossible[trace.point]
         if not grid.fill_additional(trace.point, nfilled, npossible):
+            continue # invalid fills detected
+        valid_fills(grid, tg, nfilled, npossible)
+
+def valid_edge_paths(grid: Grid, edges: dict, filled: dict) -> bool:
+    """walk paths through group points to determine if there are any closed loops"""
+    # 1. track a visited set of points (starts empty)
+    # 2. for each edge supplied:
+    #    a. if edge in visited: continue (path already covered)
+    #    b. find entry direction to edge based on fill type
+    #    c. walk that path until:
+    #       i. you hit a previously visited location (bad fill)
+    #       ii. you hit an unfilled spot
+    # 4. valid if got through all edges without visiting again AND
+    #    all locations were visited (accounts for loops in center)
+    visited = set()
+    for edge, fdir in edges.items():
+        if edge in visited:
             continue
-        result = fill_traces(grid, nfilled, npossible)
-        if result is not None:
-            return result
+        fill = filled[edge]
+        for d in IN_DIRECTIONS[fill].intersection(fdir):
+            if not valid_path(grid, filled, visited, edge, d):
+                return False
+    return len(visited) == len(filled)
+
+def valid_path(grid: Grid, filled: dict, visited: set, loc: tuple[int,int], direction: chr) -> bool:
+    """walk the grid to determine if all traces complete a circuit"""
+    loop_check = set()
+    while True:
+        if loc in filled:
+            visited.add(loc)
+            loop_check.add(loc)
+        c = grid.get_point(loc, (0,0), filled)
+        if c == '.':
+            return True
+        loc, direction = next_location(loc, direction, c)
+        if loc in loop_check:
+            return len(loop_check) == len(filled) # handles case where loop is the entire board
+
+def complete_fill(grid: Grid, groups: list, level: int, filled: dict, edges: dict) -> dict:
+    """check combinations of group fills to find one to validate full board"""
+    group = groups[level]
+    nedges = edges | group.edges
+    for fill in group.fills:
+        nfilled = filled | fill
+        if level == len(groups) - 1:
+            # on last level, validate full path from start
+            if complete_path(grid, nfilled):
+                return nfilled
+        else:
+            # validate if path still good, and if so, continue to next level
+            # trying to fail as fast as possible, to limit exploration.
+            if valid_edge_paths(grid, nedges, nfilled):
+                result = complete_fill(grid, groups, level+1, nfilled, nedges)
+                if result is not None:
+                    return result
     return None
 
 def complete_path(grid: Grid, filled: dict) -> bool:
@@ -225,68 +417,6 @@ def complete_path(grid: Grid, filled: dict) -> bool:
             break
         visited.add(loc)
     return len(visited) == grid.traces_needed
-
-UP = 'U'
-DOWN = 'D'
-LEFT = 'L'
-RIGHT = 'R'
-LOC_ADJUSTS = {
-    "|U": ((0,-1),UP), "|D": ((0,1),DOWN), 
-    "-L": ((-1,0),LEFT), "-R": ((1,0),RIGHT),
-    "FL": ((0,1),DOWN), "FU": ((1,0),RIGHT),
-    "7R": ((0,1),DOWN), "7U": ((-1,0),LEFT),
-    "LL": ((0,-1),UP), "LD": ((1,0),RIGHT),
-    "JR": ((0,-1),UP), "JD": ((-1,0),LEFT),
-}
-
-def fill_path(grid: Grid, loc: tuple[int,int], d: chr, filled, visited) -> dict:
-    """fill all slots with valid path through traces"""
-    print_grid(grid, filled, loc)
-    if len(visited) == grid.traces_needed:
-        # if we have filled all, check if we reached our goal
-        if loc == grid.start:
-            return filled # success: return filled group
-        return None # didn't complete loop, return None to indicate failed path
-    if loc in visited:
-        return None # this is an early closed loop scenario
-
-    nvisited = visited.copy()
-    nvisited.add(loc)
-    pv = grid.get_point(loc, (0,0), filled)
-    if pv == '.':
-        # unknown trace, look at possible traces to fill
-        left = grid.get_point(loc, (-1,0), filled)
-        right = grid.get_point(loc, (1,0), filled)
-        top = grid.get_point(loc, (0,-1), filled)
-        bottom = grid.get_point(loc, (0,1), filled)
-        tp = traces_possible(left, right, top, bottom)
-
-        # for each possible fill
-        #   - validate fill based on direction
-        #   - create filled set with value for location
-        #   - move to next position based on output direction
-        #   - if value returned is not None, end (found solution), otherwise check next
-        for c in tp:
-            nloc, ndir = next_location(loc, d, c)
-            nfilled = filled.copy()
-            nfilled[loc] = c
-            if not grid.fill_additional(loc, nfilled, {}):
-                continue
-            result = fill_path(grid, nloc, ndir, nfilled, nvisited)
-            if result is not None:
-                return result
-    else:
-        # known trace, just follow it to next location
-        nloc, ndir = next_location(loc, d, pv)
-        pv = grid.get_point(nloc, (0,0), filled)
-        while pv != '.' and nloc != grid.start:
-            if nloc in visited:
-                return None # early closed loop, fail scenario
-            nvisited.add(nloc)
-            nloc, ndir = next_location(nloc, ndir, pv)
-            pv = grid.get_point(nloc, (0,0), filled)
-        return fill_path(grid, nloc, ndir, filled, nvisited)
-    return None # didn't find a solution with this iteration, return None
 
 def next_location(loc: tuple[int,int], d: chr, trace: chr) -> tuple:
     """calculate next location based on the trace value and current location"""
@@ -317,12 +447,12 @@ L...#...-.
 ..........""".splitlines()
 
 # Part 1
-#assert solve_part1(sample) == 290521
-#assert solve_part1(sample2) == 50104
-#assert solve_part1(sample3) == 1853455
-#assert solve_part1(data) == 7958330233
+assert solve_part1(sample) == 290521
+assert solve_part1(sample2) == 50104
+assert solve_part1(sample3) == 1853455
+assert solve_part1(data) == 7958330233
 
 # Part 2
-#assert solve_part2(sample) == 662985
-#assert solve_part2(sample3) == 2663193
-assert solve_part2(data) == 0
+assert solve_part2(sample) == 662985
+assert solve_part2(sample3) == 2663193
+assert solve_part2(data) == 8738057346
