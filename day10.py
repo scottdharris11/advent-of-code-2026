@@ -18,9 +18,7 @@ def solve_part2(lines: list) -> int:
     regions = parse_regions(lines)
     cost = 1
     for i, region in enumerate(regions):
-        print(f"processing region {i+1}")
         rm = region.minimum_broadcast_moves()
-        print(f"region {i+1} cost = {rm}")
         cost *= rm
     return cost
 
@@ -30,6 +28,7 @@ class Region:
         self.spaces = set()
         self.shelters = []
         self.robots = []
+        self.shortest_paths = []
         for y, row in enumerate(lines):
             for x, c in enumerate(row):
                 if c == '#':
@@ -37,6 +36,7 @@ class Region:
                 self.spaces.add((x,y))
                 if c == '@':
                     self.robots.append((x,y))
+                    self.shortest_paths.append({})
                 elif c == 'S':
                     self.shelters.append((x,y))
 
@@ -44,10 +44,18 @@ class Region:
         """determine the minimum moves for a region"""
         moves = 0
         for i, r in enumerate(self.robots):
-            searcher = RegionSearcher(self, r, self.shelters[i])
-            solution = Search(searcher).best(SearchMove(0,r))
-            moves += solution.cost
+            moves += self.shortest_from(i, r)
         return moves
+
+    def shortest_from(self, ridx: int, loc: tuple[int,int]) -> int:
+        """determine the shortest path from a location"""
+        if loc in self.shortest_paths[ridx]:
+            return self.shortest_paths[ridx][loc]
+        searcher = RegionSearcher(self, loc, self.shelters[ridx])
+        solution = Search(searcher).best(SearchMove(0,loc))
+        for co in range(0, solution.cost+1):
+            self.shortest_paths[ridx][solution.path[co]] = solution.cost - co
+        return solution.cost
 
     def moves_for_robot(self, pos: tuple[int,int], goal: tuple[int,int]) -> list[tuple[int,int]]:
         """determine moves for a robot"""
@@ -125,7 +133,7 @@ class BroadcastSearcher:
         """returns a distance from current state to goal"""
         distance = 0
         for i, s in enumerate(state):
-            distance = max(distance, abs(s[0]-self.goal[i][0]) + abs(s[1]-self.goal[i][1]))
+            distance = max(distance, self.region.shortest_from(i, s))
         return distance
 
 def parse_regions(lines: list) -> list[Region]:
@@ -175,4 +183,4 @@ assert solve_part1(data) == 35880192000
 
 # Part 2
 assert solve_part2(sample) == 11424
-assert solve_part2(data) == 0
+assert solve_part2(data) == 866455425
