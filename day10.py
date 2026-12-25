@@ -17,7 +17,7 @@ def solve_part2(lines: list) -> int:
     """part 2 solving function"""
     regions = parse_regions(lines)
     cost = 1
-    for i, region in enumerate(regions):
+    for region in regions:
         rm = region.minimum_broadcast_moves()
         cost *= rm
     return cost
@@ -51,9 +51,11 @@ class Region:
         """determine the shortest path from a location"""
         if loc in self.shortest_paths[ridx]:
             return self.shortest_paths[ridx][loc]
-        searcher = RegionSearcher(self, loc, self.shelters[ridx])
+        searcher = RegionSearcher(self, ridx, loc, self.shelters[ridx])
         solution = Search(searcher).best(SearchMove(0,loc))
         for co in range(0, solution.cost+1):
+            if co == len(solution.path)-1:
+                break # jumping out early since we skipped on path based on previous knowledge
             self.shortest_paths[ridx][solution.path[co]] = solution.cost - co
         return solution.cost
 
@@ -85,8 +87,9 @@ class Region:
 
 class RegionSearcher:
     """structure for doing region searches"""
-    def __init__(self, region: Region, start: tuple[int,int], goal: tuple[int,int]):
+    def __init__(self, region: Region, ridx: int, start: tuple[int,int], goal: tuple[int,int]):
         self.region = region
+        self.ridx = ridx
         self.start = start
         self.goal = goal
 
@@ -96,6 +99,8 @@ class RegionSearcher:
 
     def possible_moves(self, state) -> list[SearchMove]:
         """returns the possible moves from the current state"""
+        if state in self.region.shortest_paths[self.ridx]:
+            return [SearchMove(self.region.shortest_paths[self.ridx][state], self.goal)]
         moves = []
         for m in self.region.moves_for_robot(state, self.goal):
             moves.append(SearchMove(1,m))
